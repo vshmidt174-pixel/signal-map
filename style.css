@@ -187,3 +187,6 @@ h1.title { margin: 4px 0 2px; font-size: 26px; line-height: 1.15; letter-spacing
 .as-body td, .as-body th { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; }
 .as-src { margin: 10px 0 0; font-size: 13px; }
 .as-src a { color: var(--accent); }
+
+/* ---------- Pandora ---------- */
+.pd-title { font-weight: 700; font-size: 17px; line-height: 1.25; margin-bottom: 10px; }

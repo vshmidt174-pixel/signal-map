@@ -21,6 +21,9 @@ const S = {
   brandAsLoaded: new Set(),
   brandAsPending: new Map(),
   modelAs: new Map(),              // modelId -> [{id,title,url,html}] (autosiga)
+  brandExtraLoaded: new Set(),
+  brandExtraPending: new Map(),
+  modelExtra: new Map(),           // modelId -> { pd: [...], sk: [...] } (garage22.ru)
   searchModels: [],
   searchBrands: [],
 };
@@ -178,6 +181,7 @@ function buildIndex() {
   S.modelGuides.clear(); S.modelAlarms.clear();
   S.brandGuidesLoaded.clear(); S.brandGuidesPending.clear();
   S.brandAsLoaded.clear(); S.brandAsPending.clear(); S.modelAs.clear();
+  S.brandExtraLoaded.clear(); S.brandExtraPending.clear(); S.modelExtra.clear();
   for (const b of d.brands) S.brands.set(b.id, b);
   for (const m of d.models) {
     S.models.set(m.id, m);
@@ -256,6 +260,37 @@ function ensureBrandAs(brandId) {
   return p;
 }
 
+// другие сигнализации: инструкции с garage22.ru (data/<file>/<brandId>.json)
+const EXTRAS = [
+  { key: 'pd', name: 'Pandora', file: 'data/pd/', note: 'PDF с сайта garage22.ru — откроется в браузере (нужен интернет).' },
+  { key: 'sk', name: 'Scher-Khan', file: 'data/sk/', note: 'PDF с сайта garage22.ru — откроется в браузере (нужен интернет).' },
+];
+const EXTRA_BY_KEY = {};
+for (const e of EXTRAS) EXTRA_BY_KEY[e.key] = e;
+
+function ensureBrandExtra(brandId) {
+  if (S.brandExtraLoaded.has(brandId)) return Promise.resolve();
+  if (S.brandExtraPending.has(brandId)) return S.brandExtraPending.get(brandId);
+  const loadOne = (ex) => fetch(ex.file + encodeURIComponent(brandId) + '.json')
+    .then((r) => { if (r.ok) return r.json(); if (r.status === 404) return {}; throw new Error('HTTP ' + r.status); })
+    .then((map) => {
+      for (const [mid, list] of Object.entries(map)) {
+        let cur = S.modelExtra.get(mid);
+        if (!cur) { cur = {}; S.modelExtra.set(mid, cur); }
+        cur[ex.key] = list;
+      }
+    });
+  const p = Promise.all(EXTRAS.map(loadOne))
+    .then(() => { S.brandExtraLoaded.add(brandId); S.brandExtraPending.delete(brandId); })
+    .catch((e) => {
+      S.brandExtraPending.delete(brandId);
+      if (!navigator.onLine) { S.brandExtraLoaded.add(brandId); return; }
+      throw e;
+    });
+  S.brandExtraPending.set(brandId, p);
+  return p;
+}
+
 // тихая предзагрузка карт всех марок — чтобы работало офлайн
 let prefetchStarted = false;
 function prefetchAll() {
@@ -266,6 +301,7 @@ function prefetchAll() {
     for (const id of ids) {
       try { await ensureBrandGuides(id); } catch (e) { return; } // нет сети — попробуем позже
       try { await ensureBrandAs(id); } catch (e) {}
+      try { await ensureBrandExtra(id); } catch (e) {}
       await new Promise((r) => setTimeout(r, 60));
     }
   })();
@@ -292,10 +328,16 @@ async function route() {
     } else if (p[0] === 'm' && p[1]) {
       const model = S.models.get(p[1]);
       if (!model) return renderNotFound();
-      await Promise.all([ensureBrandGuides(model.brandId), ensureBrandAs(model.brandId)]);
+      await Promise.all([ensureBrandGuides(model.brandId), ensureBrandAs(model.brandId), ensureBrandExtra(model.brandId)]);
       if (seq !== routeSeq) return;
       if (p[2]) renderAlarm(p[1], p[2]);
       else renderModel(p[1]);
+    } else if (p[0] === 'x' && p[1] && p[2]) {
+      const model = S.models.get(p[2]);
+      if (!model) return renderNotFound();
+      await ensureBrandExtra(model.brandId);
+      if (seq !== routeSeq) return;
+      renderExtra(p[2], p[1]);
     } else {
       renderNotFound();
     }
@@ -420,7 +462,49 @@ function renderModel(modelId) {
         <span class="row-main"><span class="row-title">${esc(a.alarm)}</span></span>
         <span class="row-right"><span class="badge">${a.guides.length}</span>${ICON.chev}</span>
       </a></li>`).join('')}
-    </ul>`;
+    </ul>
+    ${extraRowsHtml(modelId)}`;
+}
+
+// строки «Другие сигнализации» на экране выбора сигнализации (Pandora, Scher-Khan…)
+function extraRowsHtml(modelId) {
+  const ex = S.modelExtra.get(modelId) || {};
+  const rows = EXTRAS.filter((e) => (ex[e.key] || []).length).map((e) => {
+    const n = ex[e.key].length;
+    return `<li><a class="row" href="#/x/${e.key}/${encodeURIComponent(modelId)}">
+      <span class="row-main"><span class="row-title">${esc(e.name)}</span>
+      <span class="row-sub">${n} ${plural(n, ['инструкция', 'инструкции', 'инструкций'])} по установке</span></span>
+      <span class="row-right">${ICON.chev}</span>
+    </a></li>`;
+  });
+  if (!rows.length) return '';
+  return `<div class="section-label">Другие сигнализации</div><ul class="rows">${rows.join('')}</ul>`;
+}
+
+function renderExtra(modelId, type) {
+  const info = EXTRA_BY_KEY[type];
+  const model = S.models.get(modelId);
+  if (!info || !model) return renderNotFound();
+  const brand = S.brands.get(model.brandId) || { id: model.brandId, name: '' };
+  const list = ((S.modelExtra.get(modelId) || {})[type]) || [];
+  if (!list.length) return renderNotFound();
+
+  appEl.innerHTML = `
+    <div class="page-head">
+      <a class="back" href="#/m/${encodeURIComponent(modelId)}">${ICON.back}${esc(brand.name)} ${esc(model.name)}</a>
+      <h1 class="title">${esc(info.name)}</h1>
+      <p class="sub">${esc(brand.name)} ${esc(model.name)} · ${list.length} ${plural(list.length, ['инструкция', 'инструкции', 'инструкций'])} по установке</p>
+    </div>
+    <div class="cards">
+      ${list.map((p) => `
+        <div class="guide-card">
+          <div class="pd-title">${esc(p.title)}</div>
+          <div class="guide-actions">
+            <a class="btn primary" href="${esc(p.url)}" target="_blank" rel="noopener">${ICON.pdf}Инструкция ${esc(info.name)} (PDF)</a>
+          </div>
+        </div>`).join('')}
+    </div>
+    <p class="note" style="margin-top:14px">${esc(info.note)}</p>`;
 }
 
 function yearText(g) {
