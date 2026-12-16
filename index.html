@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Карты монтажа автосигнализаций</title>
+  <meta name="description" content="Карты монтажа сигнализаций StarLine: марка → модель → сигнализация → инструкция">
+  <meta name="theme-color" content="#155eef">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="logo" href="#/">
+        <img src="icons/icon-192.png" alt="" width="28" height="28">
+        <span>Карты монтажа</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="app" aria-live="polite"></main>
+
+  <footer class="foot">
+    <p>Данные — официальный портал карт монтажа StarLine <a href="https://install.starline.ru" target="_blank" rel="noopener">install.starline.ru</a>.<br>
+    Приложение — навигатор: инструкции открываются на сайте производителя (PDF).<br>
+    <span id="footUpdated"></span></p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
