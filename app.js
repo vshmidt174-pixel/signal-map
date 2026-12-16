@@ -512,16 +512,34 @@ function yearText(g) {
   return String(g.yearFrom);
 }
 
+// статья autosiga.ru → отдельные посты: вступление + карточка на каждый <h2>
+function asArticleHtml(a) {
+  const parts = a.html.split(/<h2\b[^>]*>/i);
+  const intro = (parts.shift() || '').trim();
+  const posts = parts.map((p) => {
+    const end = p.indexOf('</h2>');
+    if (end < 0) return { title: '', body: p.trim() };
+    const title = p.slice(0, end).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    return { title, body: p.slice(end + 5).trim() };
+  }).filter((p) => p.title || p.body);
+
+  return `<div class="as-article">
+    ${intro ? `<div class="as-intro as-body">${intro}</div>` : ''}
+    ${posts.map((p) => `<div class="as-post">
+      ${p.title ? `<div class="as-post-title">${esc(p.title)}</div>` : ''}
+      ${p.body ? `<div class="as-body">${p.body}</div>` : ''}
+    </div>`).join('')}
+    <p class="as-src"><a href="${esc(a.url)}" target="_blank" rel="noopener">Открыть статью на autosiga.ru →</a></p>
+  </div>`;
+}
+
 // блок «общая схема установки» с autosiga.ru (для конкретной модели авто)
 function asBlockHtml(modelId) {
   const arts = S.modelAs.get(modelId) || [];
   if (!arts.length) return '';
   return `<div class="as-block">
     <div class="section-label">Общая схема установки · autosiga.ru</div>
-    ${arts.map((a) => `<div class="as-article">
-      <div class="as-body">${a.html}</div>
-      <p class="as-src"><a href="${esc(a.url)}" target="_blank" rel="noopener">Открыть статью на autosiga.ru →</a></p>
-    </div>`).join('')}
+    ${arts.map(asArticleHtml).join('')}
   </div>`;
 }
 
