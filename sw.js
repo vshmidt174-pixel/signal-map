@@ -1,6 +1,6 @@
 // Service worker: офлайн-кэш оболочки и каталога.
 // При обновлении данных/файлов — поднять версию (CACHE).
-const CACHE = 'signal-map-v1';
+const CACHE = 'signal-map-v2';
 
 const CORE = [
   './',

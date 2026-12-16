@@ -18,6 +18,9 @@ const S = {
   modelAlarms: new Map(),          // modelId -> [{ key, alarm, guides }]
   brandGuidesLoaded: new Set(),
   brandGuidesPending: new Map(),
+  brandAsLoaded: new Set(),
+  brandAsPending: new Map(),
+  modelAs: new Map(),              // modelId -> [{id,title,url,html}] (autosiga)
   searchModels: [],
   searchBrands: [],
 };
@@ -174,6 +177,7 @@ function buildIndex() {
   S.brands.clear(); S.models.clear(); S.brandModels.clear();
   S.modelGuides.clear(); S.modelAlarms.clear();
   S.brandGuidesLoaded.clear(); S.brandGuidesPending.clear();
+  S.brandAsLoaded.clear(); S.brandAsPending.clear(); S.modelAs.clear();
   for (const b of d.brands) S.brands.set(b.id, b);
   for (const m of d.models) {
     S.models.set(m.id, m);
@@ -232,6 +236,26 @@ function ensureBrandGuides(brandId) {
   return p;
 }
 
+// статьи autosiga.ru для моделей марки (data/as/<brandId>.json; у части марок файла нет)
+function ensureBrandAs(brandId) {
+  if (S.brandAsLoaded.has(brandId)) return Promise.resolve();
+  if (S.brandAsPending.has(brandId)) return S.brandAsPending.get(brandId);
+  const p = fetch('data/as/' + encodeURIComponent(brandId) + '.json')
+    .then((r) => { if (!r.ok) { if (r.status === 404) return {}; throw new Error('HTTP ' + r.status); } return r.json(); })
+    .then((map) => {
+      for (const [mid, arts] of Object.entries(map)) S.modelAs.set(mid, arts);
+      S.brandAsLoaded.add(brandId);
+      S.brandAsPending.delete(brandId);
+    })
+    .catch((e) => {
+      S.brandAsPending.delete(brandId);
+      if (!navigator.onLine) { S.brandAsLoaded.add(brandId); return; } // офлайн и нет в кэше — не блокируем экран
+      throw e;
+    });
+  S.brandAsPending.set(brandId, p);
+  return p;
+}
+
 // тихая предзагрузка карт всех марок — чтобы работало офлайн
 let prefetchStarted = false;
 function prefetchAll() {
@@ -241,6 +265,7 @@ function prefetchAll() {
   (async () => {
     for (const id of ids) {
       try { await ensureBrandGuides(id); } catch (e) { return; } // нет сети — попробуем позже
+      try { await ensureBrandAs(id); } catch (e) {}
       await new Promise((r) => setTimeout(r, 60));
     }
   })();
@@ -267,7 +292,7 @@ async function route() {
     } else if (p[0] === 'm' && p[1]) {
       const model = S.models.get(p[1]);
       if (!model) return renderNotFound();
-      await ensureBrandGuides(model.brandId);
+      await Promise.all([ensureBrandGuides(model.brandId), ensureBrandAs(model.brandId)]);
       if (seq !== routeSeq) return;
       if (p[2]) renderAlarm(p[1], p[2]);
       else renderModel(p[1]);
@@ -403,6 +428,19 @@ function yearText(g) {
   return String(g.yearFrom);
 }
 
+// блок «общая схема установки» с autosiga.ru (для конкретной модели авто)
+function asBlockHtml(modelId) {
+  const arts = S.modelAs.get(modelId) || [];
+  if (!arts.length) return '';
+  return `<div class="as-block">
+    <div class="section-label">Общая схема установки · autosiga.ru</div>
+    ${arts.map((a) => `<div class="as-article">
+      <div class="as-body">${a.html}</div>
+      <p class="as-src"><a href="${esc(a.url)}" target="_blank" rel="noopener">Открыть статью на autosiga.ru →</a></p>
+    </div>`).join('')}
+  </div>`;
+}
+
 function renderAlarm(modelId, alarmKey) {
   const model = S.models.get(modelId);
   if (!model) return renderNotFound();
@@ -417,6 +455,7 @@ function renderAlarm(modelId, alarmKey) {
       <h1 class="title">${esc(group.alarm)}</h1>
       <p class="sub">${esc(brand.name)} ${esc(model.name)} · ${group.guides.length} ${plural(group.guides.length, ['карта', 'карты', 'карт'])}</p>
     </div>
+    ${asBlockHtml(modelId)}
     <div class="cards">
       ${group.guides.map((g) => {
         const mapUrl = g.mapKey ? SRC_FILE + g.mapKey : null;
